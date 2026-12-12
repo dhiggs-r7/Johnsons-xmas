@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GHOST//NET</title>
+<style>
+  :root{--g:#39ff14;--d:#1f9d0a;--r:#ff3b5c;--c:#00e5ff;--bg:#020a03}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--g);font-family:"SF Mono",Menlo,Consolas,"Courier New",monospace}
+  canvas#rain{position:fixed;inset:0;opacity:.18;z-index:0}
+  body:after{content:"";position:fixed;inset:0;pointer-events:none;z-index:3;background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px)}
+  #bar{position:fixed;top:0;left:0;right:0;z-index:2;display:flex;justify-content:space-between;gap:8px;padding:8px 14px;background:#031505;border-bottom:1px solid var(--d);font-size:13px}
+  #bar b{color:var(--c)} #timer{color:var(--r);font-weight:bold}
+  #term{position:relative;z-index:1;height:100%;overflow-y:auto;padding:52px 16px 24px;font-size:15px;line-height:1.45;text-shadow:0 0 6px rgba(57,255,20,.55)}
+  .l{white-space:pre-wrap;word-break:break-word;margin:0;min-height:1.45em}
+  .err{color:var(--r);text-shadow:0 0 6px rgba(255,59,92,.6)} .ok{color:var(--c);text-shadow:0 0 6px rgba(0,229,255,.6)} .dim{color:var(--d)}
+  .art{white-space:pre;font-size:min(15px,2.8vw);line-height:1.15;overflow-x:hidden}
+  .bin{letter-spacing:1px;color:#b6ffa8}
+  #row{display:flex;gap:8px;margin-top:6px}
+  #pr{white-space:nowrap}
+  #in{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--g);font:inherit;font-size:16px;caret-color:var(--g);text-shadow:inherit}
+  a.vault{display:inline-block;margin:8px 0;padding:12px 16px;border:2px solid var(--c);color:var(--c);text-decoration:none;font-weight:bold;word-break:break-all}
+  a.vault:hover{background:var(--c);color:#000}
+</style>
+</head>
+<body>
+<canvas id="rain"></canvas>
+<div id="bar"><span>GHOST//NET <b>v2.6</b> &nbsp;|&nbsp; <span id="stage">STAGE 0/3</span></span><span>TRACE: <span id="timer">30:00</span></span></div>
+<div id="term" onclick="document.getElementById('in').focus()">
+  <div id="out"></div>
+  <div id="row"><span id="pr">&gt;</span><input id="in" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" disabled></div>
+</div>
+<script>
+/* Puzzle data. Answers are stored only as salted hashes; the final link is encrypted. */
+const CFG = {"h1":[1500945057243288,8580576728465931],"h2":[101422743299965],"h3":[5007810405679994],"bin":["00110001","00111001","00110100","00110111","00100000","01001000","01000001","01010010","01010110","01000001","01010010","01000100","00100000","01001101","01000001","01010010","01001011","00100000","01001001","01001001","00101110","00100000","01000001","00100000","01010010","01000101","01000001","01001100","00100000","01000010","01010101","01000111","00100000","01010111","01000001","01010011","00100000","01000110","01001111","01010101","01001110","01000100","00100000","01001001","01001110","01010011","01001001","01000100","01000101","00101110","00100000","01010111","01001000","01000001","01010100","00100000","01001001","01001110","01010011","01000101","01000011","01010100","00111111","00100000","01010100","01001000","01000001","01010100","00100000","01001001","01010011","00100000","01011001","01001111","01010101","01010010","00100000","01001011","01000101","01011001","00101110"],"c3":"EVXOM QDZFV XMGHN YQ","enc":"c927f6f2451432d08be5d0638da91c930087272764fef75797abfcd1f16637f1a37e1b55bd3894b788e55d66cc529f32","hints":{"1":["Card #1 is a Caesar cipher: every letter is shifted by the same number. Try an online Caesar decoder (search: 'caesar cipher decoder').","Ghost loves starting sentences with the word THE. Look at the first 3-letter word and see which shift turns it into THE.","The shift is 9. Once decoded, you'll need to research a famous woman. Enter her LAST name."],"2":["This is binary. Every group of 8 digits (a byte) is one letter. Search for 'binary to text converter' and paste it all in.","Read Ghost's message carefully. It is a history question about one of the first computer 'bugs'.","In 1947, operators found a real insect stuck in the Harvard Mark II computer and taped it into the logbook. What was it? (Grace Hopper helped make this story famous.)"],"3":["This is a Vigenere cipher. Search for 'vigenere cipher decoder' and paste in the scrambled text.","The key is the answer you typed in Lock 2.","Key = MOTH. The decoder gives one long string, so you must add the spaces yourself. It is a 4-word sentence about what SHE does."]}};
+function cyrb53(str, seed=0){let h1=0xdeadbeef^seed,h2=0x41c6ce57^seed;for(let i=0,ch;i<str.length;i++){ch=str.charCodeAt(i);h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677);}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return 4294967296*(2097151&h2)+(h1>>>0);}
+const norm = s => s.toUpperCase().replace(/[^A-Z]/g,'');
+const normSp = s => s.toUpperCase().replace(/[^A-Z ]/g,'').replace(/\s+/g,' ').trim();
+const checkSpaced = (s, list) => list.includes(cyrb53('GHOST:'+normSp(s),3));
+const check = (s, list) => list.includes(cyrb53('GHOST:'+norm(s),3));
+function decrypt(pass){let o='';for(let i=0;i<CFG.enc.length/2;i++){o+=String.fromCharCode(parseInt(CFG.enc.substr(i*2,2),16)^(cyrb53(norm(pass)+':'+i,7)&255));}return o;}
+
+const out=document.getElementById('out'), inp=document.getElementById('in'), term=document.getElementById('term'), pr=document.getElementById('pr');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let stage=0, wrong=0, hintsUsed=[0,0,0,0], busy=true, start=Date.now(), history=[], hi=0, done=false;
+
+function line(t,cls=''){const d=document.createElement('div');d.className='l '+cls;d.textContent=t;out.appendChild(d);term.scrollTop=term.scrollHeight;return d;}
+async function type(t,cls='',speed=10){const d=line('',cls);for(const ch of t){d.textContent+=ch;term.scrollTop=term.scrollHeight;await sleep(speed);}}
+async function lines(arr,delay=250){for(const [t,c] of arr){if(t==='')line('');else await type(t,c||'',8);await sleep(delay);}}
+function setStage(n){stage=n;document.getElementById('stage').textContent='STAGE '+n+'/3';}
+
+/* Countdown. It never locks anyone out. */
+let bonus=false;
+setInterval(()=>{if(done)return;const left=1800-Math.floor((Date.now()-start)/1000);const t=document.getElementById('timer');
+  if(left>0){t.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');}
+  else if(!bonus){bonus=true;t.textContent='00:00';line('[!] TRACE COMPLETE... but Mission Control just rerouted the signal. BONUS TIME GRANTED. Type "hint" if you need help.','err');}
+},1000);
+
+function hint(){
+  if(stage<1||stage>3){line('No active challenge yet.','dim');return;}
+  const list=CFG.hints[stage], n=hintsUsed[stage];
+  if(n>=list.length){line('Mission Control: no more hints for this lock. Ask your mentor!','err');return;}
+  hintsUsed[stage]++;
+  line('[HINT '+(n+1)+'/'+list.length+'] '+list[n],'ok');
+}
+
+async function intro(){
+  await lines([
+    ['> establishing secure uplink ...','dim'],
+    ['> bypassing firewall ........... OK','dim'],
+    ['> spoofing location ............ OK','dim'],
+    ['',''],
+    ['  ____ _   _  ___  ____ _____   __  _   _ _____ _____','ok'],
+    [' / ___| | | |/ _ \\/ ___|_   _| / / | \\ | | ____|_   _|','ok'],
+    ['| |  _| |_| | | | \\___ \\ | |  / /  |  \\| |  _|   | |','ok'],
+    ['| |_| |  _  | |_| |___) || | / /   | |\\  | |___  | |','ok'],
+    [' \\____|_| |_|\\___/|____/ |_|/_/    |_| \\_|_____| |_|','ok'],
+    ['',''],
+    ['WARNING: You are inside the network of GHOST, the most elusive hacker online.','err'],
+    ['Ghost hid something in a vault. Crack 3 locks to reach it.',''],
+    ['Your team has 30 minutes before the trace finds you. Work together.',''],
+    ['',''],
+    ['Commands: help | hint | clear','dim'],
+    ['',''],
+    ['LOCK 1 of 3: ACCESS CODE REQUIRED.','ok'],
+    ['Use Intercepted Message #1 from your mission briefing.','ok'],
+  ],120);
+  setStage(1);pr.textContent='access_code>';busy=false;inp.disabled=false;inp.focus();
+}
+
+async function handle(raw){
+  const cmd=raw.trim(); if(!cmd) return;
+  line(pr.textContent+' '+cmd);
+  history.push(cmd);hi=history.length;
+  const lc=cmd.toLowerCase();
+  if(lc==='help'){line('hint   - get a clue (free, no shame)\nclear  - clean the screen\nstatus - see your progress\nOtherwise, type your answer at the prompt.\nAny website, phone, or brain cell is fair game.','dim');return;}
+  if(lc==='hint'){hint();return;}
+  if(lc==='clear'){out.innerHTML='';return;}
+  if(lc==='status'){line('Lock '+stage+'/3 | wrong attempts: '+wrong+' | hints used: '+(hintsUsed[1]+hintsUsed[2]+hintsUsed[3]),'dim');return;}
+  if(lc==='whoami'){line('a very curious human. suspicious.','dim');return;}
+  if(lc==='ls'){line(stage>=2?'intercept.bin   vault.lock':'access_denied','dim');return;}
+  if(lc.startsWith('sudo')){line('Nice try. You are not in the sudoers file. This incident will be reported.','err');return;}
+  if(lc==='matrix'||lc==='hack'){line('You are already in the matrix.','ok');return;}
+
+  busy=true;inp.disabled=true;
+  if(stage===1){
+    if(check(cmd,CFG.h1)){await lines([['ACCESS GRANTED.','ok'],['Welcome, agent. Scanning for files ...','dim']],400);await after1();}
+    else deny();
+  } else if(stage===2){
+    if(check(cmd,CFG.h2)){await after2();} else deny();
+  } else if(stage===3){
+    if(checkSpaced(cmd,CFG.h3)){await win(cmd);return;} else deny();
+  }
+  busy=false;inp.disabled=false;inp.focus();
+}
+function deny(){
+  wrong++;line('ACCESS DENIED. [attempt '+wrong+']','err');
+  if(wrong%3===0)line('Mission Control: stuck? type "hint".','dim');
+}
+
+async function after1(){
+  setStage(2);wrong=0;pr.textContent='decrypt_key>';
+  await lines([
+    ['Found: intercept.bin (648 bits)','ok'],
+    ['---------------- BEGIN INTERCEPT ----------------','dim'],
+  ],200);
+  const b=CFG.bin;
+  for(let i=0;i<b.length;i+=5){line(b.slice(i,i+5).join(' '),'bin');await sleep(70);}
+  await lines([
+    ['----------------- END INTERCEPT -----------------','dim'],
+    ['',''],
+    ['LOCK 2 of 3: This file is encoded. Decode it to read Ghost\'s message.','ok'],
+    ['Ghost\'s message tells you the KEY (one word). Enter it below.','']
+  ],200);
+}
+async function after2(){
+  setStage(3);wrong=0;pr.textContent='vault_passphrase>';
+  await lines([
+    ['KEY ACCEPTED.','ok'],
+    ['',''],
+    ['Vault passphrase found, but it is scrambled:','dim'],
+    ['',''],
+    ['      '+CFG.c3,'ok'],
+    ['',''],
+    ['LOCK 3 of 3: Ghost scrambled it with a classic keyword cipher.','ok'],
+    ['The keyword is the one you just proved you know. Unscramble it, then enter the passphrase. It is a sentence, so the spaces must be in the right places.','']
+  ],250);
+}
+const ART=[["  *    .   ❆    +     .   ❅   *    .    ❆   +  ", "ok"], [" .   ❅    *    .   +    ❆    .   *    ❅    .  ", "ok"], ["", "ok"], ["            __  __ ___ ___ _____   __", "ok"], ["           |  \\/  | __| _ \\ _ \\ \\ / /", "ok"], ["           | |\\/| | _||   /   /\\ V /", "ok"], ["            |_|  |_|___|_|_\\_|_\\ |_|", "ok"], ["   ___ _  _ ___ ___ ___ _____ __  __   _   ___", "err"], ["  / __| || | _ \\_ _/ __|_   _|  \\/  | /_\\ / __|", "err"], [" | (__| __ |   /| |\\__ \\ | | | |\\/| |/ _ \\\\__ \\", "err"], ["  \\___|_||_|_|_\\___|___/ |_| |_|  |_/_/ \\_\\___/", "err"], ["", "ok"], [" .   ❅    *    .   +    ❆    .   *    ❅    .  ", "ok"], ["", ""], ["   Merry Christmas Aly, Perry, Chloe & Arlya!", ""], ["", ""], ["Lots of love from Lauren, Dave, Molly and Happy", ""], ["", ""], ["       (_)  (_)                  (_)  (_)", "ok"], ["   (_)          (_)          (_)          (_)", "ok"], ["        .----.                    .----.", "ok"], ["       (      )                  (      )", "ok"], ["        `----'                    `----'", "ok"], ["", "ok"], ["  *    .   ❆    +     .   ❅   *    .    ❆   +  ", "ok"], [" .   ❅    *    .   +    ❆    .   *    ❅    .  ", "ok"], ["", "ok"]];
+async function showArt(){for(const [t,c] of ART){line(t,'art '+c);await sleep(90);}}
+async function win(pass){
+  done=true;setStage(3);document.getElementById('stage').textContent='VAULT OPEN';
+  const ms=Date.now()-start, m=Math.floor(ms/60000), s=Math.floor(ms/1000)%60;
+  await lines([
+    ['PASSPHRASE ACCEPTED.','ok'],
+    ['decrypting vault ......... [##########] 100%','dim'],
+    ['',''],
+    ['*** VAULT UNLOCKED ***','ok'],
+    ['Time to crack: '+m+'m '+s+'s   |   Hints used: '+(hintsUsed[1]+hintsUsed[2]+hintsUsed[3]),'dim'],
+    ['',''],
+    ['','']
+  ],300);
+  await showArt();
+  await lines([['Ghost\'s hidden file:','']],300);
+  const url=decrypt(pass);
+  const a=document.createElement('a');a.className='vault';a.href=url;a.target='_blank';a.rel='noopener';a.textContent='>> OPEN GHOST\'S FILE <<';
+  out.appendChild(a);
+  line('');
+  await lines([['Mission complete, agent. The world needs more hackers like you.','ok']],0);
+  document.getElementById('row').style.display='none';
+  term.scrollTop=term.scrollHeight;
+}
+inp.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!busy){const v=inp.value;inp.value='';handle(v);}
+  else if(e.key==='ArrowUp'&&history.length){hi=Math.max(0,hi-1);inp.value=history[hi]||'';e.preventDefault();}
+  else if(e.key==='ArrowDown'&&history.length){hi=Math.min(history.length,hi+1);inp.value=history[hi]||'';e.preventDefault();}
+});
+
+/* matrix rain */
+(function(){const c=document.getElementById('rain'),x=c.getContext('2d');let w,h,cols,drops;
+function size(){w=c.width=innerWidth;h=c.height=innerHeight;cols=Math.floor(w/16);drops=Array(cols).fill(0).map(()=>Math.random()*-50);}
+size();addEventListener('resize',size);
+setInterval(()=>{x.fillStyle='rgba(2,10,3,.12)';x.fillRect(0,0,w,h);x.fillStyle='#39ff14';x.font='15px monospace';
+drops.forEach((y,i)=>{x.fillText(String.fromCharCode(0x30A0+Math.random()*60|0),i*16,y*16);drops[i]=(y*16>h&&Math.random()>.975)?0:y+1;});},60);})();
+
+intro();
+</script>
+</body>
+</html>
